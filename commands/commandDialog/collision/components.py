@@ -54,10 +54,15 @@ def get_component_list(root: adsk.fusion.Component) -> list[ComponentRow]:
     return rows
 
 
-def read_component_settings(
+def read_legacy_component_settings(
     component: adsk.fusion.Component,
-) -> (bool, float | None):
-    """Read persisted collision settings from a component."""
+) -> tuple[bool, float | None]:
+    """
+    Read collision settings from the component's own attributes.
+
+    Older versions of the add-in saved the settings here. They're only used for
+    components which don't have settings saved in the design yet (see store.py).
+    """
     attrs = component.attributes
 
     collision = True
@@ -71,23 +76,6 @@ def read_component_settings(
         threshold = parse_threshold_value(threshold_attr.value)
 
     return (collision, threshold)
-
-
-def write_component_settings(
-    component: adsk.fusion.Component,
-    enabled: bool,
-    threshold: float | None,
-) -> None:
-    """
-    Write or clear collision attributes on a component.
-
-    When inherit is True, stored overrides are removed so export uses dialog defaults.
-    """
-    attrs = component.attributes
-    enabled_value = "true" if enabled else "false"
-    attrs.add(ATTR_GROUP_NAMESPACE, ATTR_COMPONENT_COLLISION, enabled_value)
-    if enabled and threshold is not None:
-        attrs.add(ATTR_GROUP_NAMESPACE, ATTR_COMPONENT_THRESHOLD, f"{threshold:.6g}")
 
 
 def parse_threshold_value(value: str) -> float | None:
