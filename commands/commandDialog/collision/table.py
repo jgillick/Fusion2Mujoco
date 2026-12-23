@@ -17,19 +17,13 @@ from ..logger import Logger
 from .components import (
     ComponentRow,
     get_component_list,
-    read_legacy_component_settings,
 )
 from .config import (
     THRESHOLD_DEFAULT,
     THRESHOLD_MAX,
     THRESHOLD_MIN,
 )
-from .store import (
-    ComponentSettings,
-    find_component_settings,
-    load_component_settings,
-    save_component_settings,
-)
+from .store import ComponentSettingsStore
 
 
 @dataclass
@@ -59,7 +53,7 @@ class CollisionTable:
         self.component_list: list[ComponentRow] = []
         self.rows: list[CollisionTableRow] = []
         self.per_component_default_value: bool = False
-        self.saved_settings: list[ComponentSettings] = []
+        self.store: ComponentSettingsStore | None = None
 
         self.per_component_input: adsk.core.BoolValueCommandInput | None = None
         self.table_group: adsk.core.GroupCommandInput | None = None
@@ -112,14 +106,12 @@ class CollisionTable:
         return True
 
     def load(self) -> None:
-        """Load the saved values from the design attributes."""
+        """Load the per components enabled state from the design attributes."""
         attr = self.design.attributes.itemByName(
             ATTR_GROUP_NAMESPACE, ATTR_PER_COMPONENT_COLLISION
         )
         if attr is not None and attr.value == "true":
             self.per_component_default_value = True
-
-        self.saved_settings = load_component_settings(self.design)
 
     def save(self) -> None:
         """Retain the input values for the next session."""
@@ -130,18 +122,16 @@ class CollisionTable:
         )
 
         # Per-component settings
-        save_component_settings(
-            self.design,
-            [
-                ComponentSettings(
-                    id=row.component.id,
-                    name=row.component.name,
-                    enabled=row.enable_input.value,
-                    threshold=row.threshold_input.value,
-                )
-                for row in self.rows
-            ],
-        )
+        if self.store is not None:
+            self.store.save(
+                {
+                    row.entity_token: (
+                        row.enable_input.value,
+                        row.threshold_input.value,
+                    )
+                    for row in self.rows
+                }
+            )
 
     def build_rows(self, global_threshold_value: float | None = None) -> None:
         """Build the rows of the table."""
@@ -150,6 +140,7 @@ class CollisionTable:
         if not self.is_per_component_enabled:
             return
 
+        self.store = ComponentSettingsStore(self.design)
         self.rows = []
         for comp in self.component_list:
             self.add_row(comp, global_threshold_value)
@@ -163,14 +154,7 @@ class CollisionTable:
         threshold_id = f"collision_table_{row_index}_threshold"
 
         # Get saved settings
-        saved = find_component_settings(self.saved_settings, comp.component)
-        if saved is not None:
-            saved_collision_enabled = saved.enabled
-            saved_threshold = saved.threshold
-        else:
-            (saved_collision_enabled, saved_threshold) = (
-                read_legacy_component_settings(comp.component)
-            )
+        (saved_collision_enabled, saved_threshold) = self.store.get(comp.entity_token)
         default_threshold = global_threshold_value or self.settings.get(
             "convex_threshold", THRESHOLD_DEFAULT
         )

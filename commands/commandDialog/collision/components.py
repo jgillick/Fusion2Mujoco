@@ -56,22 +56,26 @@ def get_component_list(root: adsk.fusion.Component) -> list[ComponentRow]:
 
 def read_legacy_component_settings(
     component: adsk.fusion.Component,
-) -> tuple[bool, float | None]:
+) -> tuple[bool, float | None] | None:
     """
     Read collision settings from the component's own attributes.
 
     Older versions of the add-in saved the settings here. They're only used for
     components which don't have settings saved in the design yet (see store.py).
+    Returns None if the component doesn't have any.
     """
     attrs = component.attributes
 
-    collision = True
     collision_attr = attrs.itemByName(ATTR_GROUP_NAMESPACE, ATTR_COMPONENT_COLLISION)
+    threshold_attr = attrs.itemByName(ATTR_GROUP_NAMESPACE, ATTR_COMPONENT_THRESHOLD)
+    if collision_attr is None and threshold_attr is None:
+        return None
+
+    collision = True
     if collision_attr is not None and collision_attr.value.strip():
         collision = collision_attr.value.strip().lower() != "false"
 
     threshold: float | None = None
-    threshold_attr = attrs.itemByName(ATTR_GROUP_NAMESPACE, ATTR_COMPONENT_THRESHOLD)
     if threshold_attr is not None and threshold_attr.value.strip():
         threshold = parse_threshold_value(threshold_attr.value)
 
